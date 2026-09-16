@@ -5,10 +5,8 @@ import json
 import glob
 import os
 
-import pathlib
-ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
-SRC = str(ROOT / "BÜ-Daten")
-OUT = str(ROOT / "bu-analyse")
+SRC = "/mnt/user-data/uploads/jonasgel.github.io/BÜ-Daten"
+OUT = "/tmp/claude-0/-home-claude/f833a5ff-9b1f-5b79-87e8-07984233135e/scratchpad/bu-analyse"
 
 CUTOFF = pd.Timestamp("2026-05-20")
 
@@ -81,12 +79,13 @@ for fname, label in NAMES.items():
                 "vorher_n": int(len(v)),
                 "nachher_mean": round(float(n.mean()), 2),
                 "nachher_n": int(len(n)),
-                "effect": round(float(v.mean() - n.mean()), 2),
+                # effect = mit Thermoshield minus ohne Thermoshield: negative = Delta kleiner geworden (Anstrich wirkt)
+                "effect": round(float(n.mean() - v.mean()), 2),
             })
     bins.sort(key=lambda x: x["bin"])
 
-    # overall effect: weighted mean of effect across bins with bin>=20 (relevant sun exposure range), weight = min(n)
-    relevant = [b for b in bins if b["bin"] >= 18]
+    # overall effect: weighted mean of effect across bins with bin>=20°C Außentemperatur (Delta-Berechnung nur ab 20°C), weight = min(n)
+    relevant = [b for b in bins if b["bin"] >= 20]
     if relevant:
         w = sum(min(b["vorher_n"], b["nachher_n"]) for b in relevant)
         overall_effect = sum(b["effect"] * min(b["vorher_n"], b["nachher_n"]) for b in relevant) / w

@@ -171,7 +171,19 @@
     font: inherit; font-size: 13px; color: var(--text-primary);
     background: var(--page); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px;
   }
-  .day-compare .match-info { font-size: 12px; color: var(--text-muted); }
+  .day-compare .match-info { font-size: 12px; color: var(--text-muted); display: block; margin-bottom: 12px; }
+  .day-compare .dc-step {
+    font: inherit; font-size: 14px; line-height: 1; color: var(--text-primary);
+    background: var(--page); border: 1px solid var(--border); border-radius: 8px;
+    width: 30px; height: 30px; cursor: pointer;
+  }
+  .day-compare .dc-step:hover { border-color: var(--text-muted); }
+  .day-compare .dc-automatch {
+    font: inherit; font-size: 12px; color: var(--text-secondary);
+    background: var(--page); border: 1px solid var(--border); border-radius: 20px;
+    padding: 6px 12px; cursor: pointer;
+  }
+  .day-compare .dc-automatch:hover { border-color: var(--text-muted); }
   .day-compare .dc-stats { display: flex; gap: 18px; flex-wrap: wrap; margin: 12px 0 4px; }
   .day-compare .dc-stat .dc-label { font-size: 11px; color: var(--text-muted); }
   .day-compare .dc-stat .dc-value { font-size: 20px; font-variant-numeric: tabular-nums; }
@@ -307,8 +319,9 @@ function renderBinChart(container, bins) {
 }
 
 function effectClass(v) {
+  // Negativ = Delta kleiner geworden / es bleibt kühler (Anstrich wirkt) = gut.
   if (v === null || v === undefined) return '';
-  return v > 0 ? 'good' : (v < 0 ? 'bad' : '');
+  return v < 0 ? 'good' : (v > 0 ? 'bad' : '');
 }
 
 // ---------- Day comparison chart (two specific days, absolute Raum-/Außentemperatur by hour of day; ΔT on hover) ----------
@@ -410,23 +423,44 @@ async function getHourly(hourlyIndex, name) {
   return data;
 }
 
+// ΔT max, nur aus Stunden mit Außentemperatur >= 20 °C (Delta-Berechnung nur ab 20 °C).
+function maxDeltaAbove20(rows) {
+  const filtered = rows.filter(r => r.aussen >= 20);
+  if (!filtered.length) return null;
+  return Math.max(...filtered.map(r => r.delta));
+}
+
 function setupDayCompare(section, name, daily, hourlyIndex) {
-  const nachherDays = daily.filter(d => d.period === 'nachher');
-  if (!nachherDays.length) {
-    section.querySelector('.day-compare').innerHTML = '<h3>Tag-Vergleich</h3><p class="match-info">Keine Messtage nach dem Anstrich vorhanden.</p>';
+  const nachherDays = daily.filter(d => d.period === 'nachher').sort((a,b) => a.date < b.date ? -1 : 1);
+  const vorherDays = daily.filter(d => d.period === 'vorher').sort((a,b) => a.date < b.date ? -1 : 1);
+  if (!nachherDays.length || !vorherDays.length) {
+    section.querySelector('.day-compare').innerHTML = '<h3>Tag-Vergleich</h3><p class="match-info">Nicht genug Messtage für einen Vergleich vorhanden.</p>';
     return;
   }
   const hottest = [...nachherDays].sort((a,b) => b.aussen_max - a.aussen_max)[0];
-  const minD = nachherDays[0].date, maxD = nachherDays[nachherDays.length-1].date;
+  const initialMatch = findMatchedDay(daily, hottest.date);
+  const day2Start = (initialMatch && initialMatch.match) ? initialMatch.match.date : vorherDays[vorherDays.length - 1].date;
+
+  const minD1 = nachherDays[0].date, maxD1 = nachherDays[nachherDays.length-1].date;
+  const minD2 = vorherDays[0].date, maxD2 = vorherDays[vorherDays.length-1].date;
 
   const dc = section.querySelector('.day-compare');
   dc.innerHTML = `
-    <h3>Tag-Vergleich: ausgewählter Tag (mit Thermoshield) vs. automatisch gefundener ähnlicher Tag (ohne Thermoshield)</h3>
+    <h3>Tag-Vergleich: zwei frei wählbare Tage gegenüberstellen</h3>
     <div class="controls">
-      <label>Datum (mit Thermoshield):</label>
-      <input type="date" class="dc-date" min="${minD}" max="${maxD}" value="${hottest.date}">
-      <span class="match-info"></span>
+      <label>Tag 1 (mit Thermoshield):</label>
+      <button type="button" class="dc-step" data-target="1" data-dir="-1" aria-label="vorheriger Tag">‹</button>
+      <input type="date" class="dc-date-1" min="${minD1}" max="${maxD1}" value="${hottest.date}">
+      <button type="button" class="dc-step" data-target="1" data-dir="1" aria-label="nächster Tag">›</button>
     </div>
+    <div class="controls">
+      <label>Tag 2 (ohne Thermoshield):</label>
+      <button type="button" class="dc-step" data-target="2" data-dir="-1" aria-label="vorheriger Tag">‹</button>
+      <input type="date" class="dc-date-2" min="${minD2}" max="${maxD2}" value="${day2Start}">
+      <button type="button" class="dc-step" data-target="2" data-dir="1" aria-label="nächster Tag">›</button>
+      <button type="button" class="dc-automatch">Ähnlichsten Tag automatisch finden</button>
+    </div>
+    <span class="match-info"></span>
     <div class="legend">
       <span><span class="swatch" style="background:var(--series-nachher)"></span>mit Thermoshield – Raum (durchgezogen)</span>
       <span><span class="swatch" style="background:var(--series-nachher);opacity:.55"></span>mit Thermoshield – Außen (gestrichelt)</span>
@@ -437,44 +471,76 @@ function setupDayCompare(section, name, daily, hourlyIndex) {
     <div class="dc-chart-container"></div>
   `;
 
-  const dateInput = dc.querySelector('.dc-date');
+  const dateInput1 = dc.querySelector('.dc-date-1');
+  const dateInput2 = dc.querySelector('.dc-date-2');
   const infoEl = dc.querySelector('.match-info');
   const statsEl = dc.querySelector('.dc-stats');
   const chartEl = dc.querySelector('.dc-chart-container');
 
+  function stepDate(input, dates, dir) {
+    const cur = input.value;
+    let idx = dates.findIndex(d => d.date === cur);
+    if (idx === -1) {
+      // kein exakter Treffer (Tag ohne Messwerte) – nächstgelegenen Tag in dates finden
+      idx = dates.findIndex(d => d.date >= cur);
+      if (idx === -1) idx = dates.length - 1;
+    }
+    idx = Math.min(dates.length - 1, Math.max(0, idx + dir));
+    input.value = dates[idx].date;
+    update();
+  }
+
+  dc.querySelectorAll('.dc-step').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const dir = parseInt(btn.dataset.dir, 10);
+      if (btn.dataset.target === '1') stepDate(dateInput1, nachherDays, dir);
+      else stepDate(dateInput2, vorherDays, dir);
+    });
+  });
+  dc.querySelector('.dc-automatch').addEventListener('click', () => {
+    const m = findMatchedDay(daily, dateInput1.value);
+    if (m && m.match) { dateInput2.value = m.match.date; update(); }
+  });
+
   async function update() {
-    const selected = dateInput.value;
-    const m = findMatchedDay(daily, selected);
-    if (!m || !m.match) {
-      infoEl.textContent = 'Kein passender Vergleichstag gefunden.';
+    const d1 = daily.find(d => d.date === dateInput1.value);
+    const d2 = daily.find(d => d.date === dateInput2.value);
+    if (!d1 || !d2) {
+      infoEl.textContent = 'Für eines der gewählten Daten liegen keine Messwerte vor.';
       chartEl.innerHTML = '';
       statsEl.innerHTML = '';
       return;
     }
-    infoEl.textContent = `Vergleichstag: ${m.match.date} (Ø Außentemp. ${fmt(m.match.aussen_mean)} °C vs. ${fmt(m.target.aussen_mean)} °C, Δ ${fmt(m.diff)} °C)`;
+    const diff = Math.abs(d1.aussen_mean - d2.aussen_mean);
+    infoEl.textContent = `Ø Außentemp. Tag 1: ${fmt(d1.aussen_mean)} °C · Tag 2: ${fmt(d2.aussen_mean)} °C (Δ ${fmt(diff)} °C)`;
+
     const hourly = await getHourly(hourlyIndex, name);
-    const nRows = hourly.filter(r => r.date === m.target.date);
-    const vRows = hourly.filter(r => r.date === m.match.date);
+    const nRows = hourly.filter(r => r.date === d1.date);
+    const vRows = hourly.filter(r => r.date === d2.date);
     renderDayCompareChart(chartEl, nRows, vRows);
 
-    const nMaxDelta = Math.max(...nRows.map(r => r.delta));
-    const vMaxDelta = Math.max(...vRows.map(r => r.delta));
-    const effect = vMaxDelta - nMaxDelta;
-    const effectPct = vMaxDelta !== 0 ? (effect / vMaxDelta * 100) : null;
-    statsEl.innerHTML = `
-      <div class="dc-stat"><div class="dc-label">ΔT max mit Thermoshield</div><div class="dc-value">${fmt(nMaxDelta)} °C</div></div>
-      <div class="dc-stat"><div class="dc-label">ΔT max ohne Thermoshield</div><div class="dc-value">${fmt(vMaxDelta)} °C</div></div>
-      <div class="dc-stat"><div class="dc-label">Effekt</div><div class="dc-value ${effectClass(effect)}">${fmtSigned(effect)} °C${effectPct !== null ? ' ('+fmtSigned(effectPct,0)+'%)' : ''}</div></div>
+    const nMaxDelta = maxDeltaAbove20(nRows);
+    const vMaxDelta = maxDeltaAbove20(vRows);
+    let statsHtml = `
+      <div class="dc-stat"><div class="dc-label">ΔT max mit Thermoshield (≥20 °C Außen)</div><div class="dc-value">${nMaxDelta === null ? '–' : fmt(nMaxDelta) + ' °C'}</div></div>
+      <div class="dc-stat"><div class="dc-label">ΔT max ohne Thermoshield (≥20 °C Außen)</div><div class="dc-value">${vMaxDelta === null ? '–' : fmt(vMaxDelta) + ' °C'}</div></div>
     `;
-    if (m.diff > 3) {
-      statsEl.insertAdjacentHTML('afterend', '<div class="dc-warn">Hinweis: Der ähnlichste verfügbare Vergleichstag weicht in der Außentemperatur um mehr als 3 °C ab – Effekt mit Vorsicht interpretieren.</div>');
+    if (nMaxDelta !== null && vMaxDelta !== null) {
+      const effect = nMaxDelta - vMaxDelta;
+      const effectPct = vMaxDelta !== 0 ? (effect / vMaxDelta * 100) : null;
+      statsHtml += `<div class="dc-stat"><div class="dc-label">Effekt</div><div class="dc-value ${effectClass(effect)}">${fmtSigned(effect)} °C${effectPct !== null ? ' ('+fmtSigned(effectPct,0)+'%)' : ''}</div></div>`;
+    } else {
+      statsHtml += `<div class="dc-stat"><div class="dc-label">Effekt</div><div class="dc-value">–</div></div>`;
     }
-  }
-  dateInput.addEventListener('change', () => {
+    statsEl.innerHTML = statsHtml;
     const warn = dc.querySelector('.dc-warn');
     if (warn) warn.remove();
-    update();
-  });
+    if (diff > 3) {
+      statsEl.insertAdjacentHTML('afterend', '<div class="dc-warn">Hinweis: Die Außentemperatur der beiden Tage weicht um mehr als 3 °C ab – Effekt mit Vorsicht interpretieren.</div>');
+    }
+  }
+  dateInput1.addEventListener('change', update);
+  dateInput2.addEventListener('change', update);
   update();
 }
 
@@ -505,15 +571,15 @@ async function main() {
   hero.className = 'hero-tile';
   hero.innerHTML = `
     <div class="hero-value ${effectClass(avgEffect)}">${fmtSigned(avgEffect)} °C</div>
-    <div class="hero-label">Durchschnittliche Verkleinerung des Delta ΔT (Raum − Außen) nach dem Anstrich,
-      gemittelt über alle 7 Bahnübergänge und Außentemperatur-Bins ≥ 18 °C (Bereich mit spürbarer Sonneneinstrahlung).
-      Ein positiver Wert bedeutet: Delta ist nach dem Anstrich kleiner geworden – der Anstrich wirkt.</div>
+    <div class="hero-label">Durchschnittliche Veränderung des Delta ΔT (Raum − Außen) mit Thermoshield,
+      gemittelt über alle 7 Bahnübergänge und Außentemperatur-Bins ≥ 20 °C (Delta-Berechnung nur ab 20 °C Außentemperatur).
+      Ein negativer Wert bedeutet: Delta ist mit Thermoshield kleiner geworden – es bleibt kühler, der Anstrich wirkt.</div>
   `;
   app.appendChild(hero);
 
   const statGrid = document.createElement('div');
   statGrid.className = 'stat-grid';
-  const sortedNames = [...names].sort((a,b) => (crossings[b].overall_effect ?? -99) - (crossings[a].overall_effect ?? -99));
+  const sortedNames = [...names].sort((a,b) => (crossings[a].overall_effect ?? 99) - (crossings[b].overall_effect ?? 99));
   sortedNames.forEach(n => {
     const c = crossings[n];
     const tile = document.createElement('div');
@@ -580,15 +646,17 @@ async function main() {
     </p>
     <p>
       Um saisonale Effekte herauszurechnen, werden nur Stunden zwischen 10 und 18 Uhr (stärkste Sonneneinstrahlung)
-      betrachtet und nach Außentemperatur in 2 °C-Bins gruppiert. Innerhalb jedes Bins wird der mittlere ΔT-Wert
-      "ohne Thermoshield" (vor dem Anstrich, Cutoff ${summary.cutoff}) mit "mit Thermoshield" (nach dem Anstrich)
-      verglichen – Bins werden nur gezeigt, wenn in beiden Gruppen mindestens 15 Messwerte vorliegen. Der "Effekt"
-      je Bin ist Mittel ohne Thermoshield minus Mittel mit Thermoshield: positiv heißt, ΔT ist mit Thermoshield bei
-      vergleichbarer Außentemperatur kleiner geworden.
+      betrachtet und nach Außentemperatur in 2 °C-Bins gruppiert. Die Bin-Grafik zeigt dabei das gesamte gemessene
+      Temperaturspektrum. Innerhalb jedes Bins wird der mittlere ΔT-Wert "ohne Thermoshield" (vor dem Anstrich, Cutoff
+      ${summary.cutoff}) mit "mit Thermoshield" (nach dem Anstrich) verglichen – Bins werden nur gezeigt, wenn in
+      beiden Gruppen mindestens 15 Messwerte vorliegen. Der "Effekt" je Bin ist Mittel mit Thermoshield minus Mittel
+      ohne Thermoshield: <strong>negativ heißt, ΔT ist mit Thermoshield bei vergleichbarer Außentemperatur kleiner
+      geworden</strong> (es bleibt kühler, der Anstrich wirkt) – positiv heißt, ΔT ist größer geworden.
     </p>
     <p>
-      Der ausgewiesene Gesamteffekt je Bahnübergang ist der über die Stichprobengröße gewichtete Mittelwert des
-      Effekts über alle Bins ab 18 °C Außentemperatur (Bereich mit spürbarer Aufheizung durch Sonne).
+      Für die <strong>Gesamteffekt-Berechnung</strong> (Kachel je Bahnübergang und Gesamtdurchschnitt oben) werden nur
+      Bins ab 20 °C Außentemperatur berücksichtigt (Bereich mit spürbarer Aufheizung durch Sonne) – der ausgewiesene
+      Wert ist der über die Stichprobengröße gewichtete Mittelwert des Effekts über diese Bins.
     </p>
     <h3>Hinweise</h3>
     <p>
