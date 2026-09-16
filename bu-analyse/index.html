@@ -1,0 +1,688 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thermoshield-Wirkung an Bahnübergängen</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page:      #f9f9f7;
+    --surface-1: #fcfcfb;
+    --text-primary:   #0b0b0b;
+    --text-secondary: #52514e;
+    --text-muted:     #898781;
+    --grid:      #e1e0d9;
+    --baseline:  #c3c2b7;
+    --border:    rgba(11,11,11,0.10);
+    --series-vorher:  #eb6834;   /* orange - slot 2 */
+    --series-nachher: #2a78d6;   /* blue   - slot 1 */
+    --good:     #0ca30c;
+    --critical: #d03b3b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --page:      #0d0d0d;
+      --surface-1: #1a1a19;
+      --text-primary:   #ffffff;
+      --text-secondary: #c3c2b7;
+      --text-muted:     #898781;
+      --grid:      #2c2c2a;
+      --baseline:  #383835;
+      --border:    rgba(255,255,255,0.10);
+      --series-vorher:  #d95926;
+      --series-nachher: #3987e5;
+      --good:     #0ca30c;
+      --critical: #e66767;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --page:      #0d0d0d;
+    --surface-1: #1a1a19;
+    --text-primary:   #ffffff;
+    --text-secondary: #c3c2b7;
+    --text-muted:     #898781;
+    --grid:      #2c2c2a;
+    --baseline:  #383835;
+    --border:    rgba(255,255,255,0.10);
+    --series-vorher:  #d95926;
+    --series-nachher: #3987e5;
+    --good:     #0ca30c;
+    --critical: #e66767;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--page);
+    color: var(--text-primary);
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 24px 16px 80px; }
+
+  header.top { padding: 8px 0 24px; border-bottom: 1px solid var(--border); margin-bottom: 28px; }
+  header.top h1 { font-size: 26px; margin: 0 0 8px; letter-spacing: -0.01em; }
+  header.top p { color: var(--text-secondary); font-size: 15px; line-height: 1.55; max-width: 760px; margin: 0 0 6px; }
+  .theme-toggle {
+    position: absolute; top: 20px; right: 20px;
+    font-size: 12px; color: var(--text-secondary);
+    background: var(--surface-1); border: 1px solid var(--border);
+    border-radius: 20px; padding: 6px 12px; cursor: pointer;
+  }
+
+  .meta-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .chip {
+    font-size: 12px; color: var(--text-secondary);
+    background: var(--surface-1); border: 1px solid var(--border);
+    border-radius: 20px; padding: 4px 10px;
+  }
+
+  .stat-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 10px;
+    margin: 20px 0 36px;
+  }
+  .stat-tile {
+    background: var(--surface-1); border: 1px solid var(--border);
+    border-radius: 12px; padding: 14px 16px; cursor: pointer;
+    transition: border-color .15s;
+  }
+  .stat-tile:hover { border-color: var(--text-muted); }
+  .stat-tile .name { font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; line-height: 1.3; min-height: 30px; }
+  .stat-tile .value { font-size: 24px; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+  .stat-tile .value.good { color: var(--good); }
+  .stat-tile .value.bad { color: var(--critical); }
+  .stat-tile .sub { font-size: 11px; color: var(--text-muted); margin-top: 4px; }
+
+  .hero-tile {
+    background: var(--surface-1); border: 1px solid var(--border);
+    border-radius: 14px; padding: 20px 24px; margin-bottom: 28px;
+    display: flex; align-items: baseline; gap: 20px; flex-wrap: wrap;
+  }
+  .hero-tile .hero-value { font-size: 44px; font-weight: 600; letter-spacing: -0.02em; }
+  .hero-tile .hero-label { color: var(--text-secondary); font-size: 14px; max-width: 480px; line-height: 1.5; }
+
+  section.crossing {
+    background: var(--surface-1); border: 1px solid var(--border);
+    border-radius: 14px; padding: 22px 24px 8px; margin-bottom: 22px;
+    scroll-margin-top: 16px;
+  }
+  section.crossing h2 { font-size: 17px; margin: 0 0 2px; }
+  section.crossing .range { font-size: 12px; color: var(--text-muted); margin-bottom: 16px; }
+
+  .charts-row { display: grid; grid-template-columns: 1.1fr 1.3fr; gap: 24px; align-items: start; }
+  @media (max-width: 820px) { .charts-row { grid-template-columns: 1fr; } }
+
+  .chart-block h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-secondary); font-weight: 600; margin: 0 0 8px; }
+  .legend { display: flex; gap: 16px; font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+
+  svg.chart { width: 100%; height: auto; overflow: visible; }
+  .axis-line { stroke: var(--baseline); stroke-width: 1; }
+  .gridline { stroke: var(--grid); stroke-width: 1; }
+  .tick-label { fill: var(--text-muted); font-size: 10px; }
+  .series-vorher-line { stroke: var(--series-vorher); stroke-width: 2; fill: none; }
+  .series-nachher-line { stroke: var(--series-nachher); stroke-width: 2; fill: none; }
+  .series-vorher-dot { fill: var(--series-vorher); }
+  .series-nachher-dot { fill: var(--series-nachher); }
+  .cutoff-line { stroke: var(--text-muted); stroke-width: 1; stroke-dasharray: 3 3; }
+  .cutoff-label { fill: var(--text-muted); font-size: 10px; }
+
+  .tooltip {
+    position: absolute; pointer-events: none; z-index: 10;
+    background: var(--surface-1); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 10px; font-size: 12px;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.12);
+    color: var(--text-primary); white-space: nowrap;
+    opacity: 0; transition: opacity .1s;
+  }
+  .tooltip .t-title { color: var(--text-secondary); margin-bottom: 4px; }
+  .tooltip .t-row { display: flex; gap: 8px; justify-content: space-between; }
+
+  details.table-toggle { margin: 14px 0 18px; }
+  details.table-toggle summary { cursor: pointer; font-size: 12px; color: var(--text-secondary); }
+  table.data-table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 10px; font-variant-numeric: tabular-nums; }
+  table.data-table th, table.data-table td { text-align: right; padding: 5px 8px; border-bottom: 1px solid var(--border); }
+  table.data-table th:first-child, table.data-table td:first-child { text-align: left; }
+  table.data-table th { color: var(--text-muted); font-weight: 500; }
+
+  footer.notes {
+    margin-top: 36px; padding-top: 20px; border-top: 1px solid var(--border);
+    font-size: 12.5px; color: var(--text-secondary); line-height: 1.6; max-width: 820px;
+  }
+  footer.notes h3 { font-size: 13px; color: var(--text-primary); margin: 18px 0 6px; }
+  footer.notes h3:first-child { margin-top: 0; }
+
+  .loading { color: var(--text-muted); font-size: 13px; padding: 40px 0; text-align: center; }
+
+  .day-compare {
+    margin-top: 4px; padding-top: 16px; border-top: 1px solid var(--border);
+  }
+  .day-compare h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-secondary); font-weight: 600; margin: 0 0 10px; }
+  .day-compare .controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  .day-compare label { font-size: 12px; color: var(--text-secondary); }
+  .day-compare input[type="date"] {
+    font: inherit; font-size: 13px; color: var(--text-primary);
+    background: var(--page); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px;
+  }
+  .day-compare .match-info { font-size: 12px; color: var(--text-muted); }
+  .day-compare .dc-stats { display: flex; gap: 18px; flex-wrap: wrap; margin: 12px 0 4px; }
+  .day-compare .dc-stat .dc-label { font-size: 11px; color: var(--text-muted); }
+  .day-compare .dc-stat .dc-value { font-size: 20px; font-variant-numeric: tabular-nums; }
+  .day-compare .dc-warn { font-size: 12px; color: var(--critical); margin-top: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap" style="position:relative;">
+  <button class="theme-toggle" id="themeToggle">Dark Mode</button>
+
+  <header class="top">
+    <h1>Thermoshield-Wirkung an Bahnübergängen</h1>
+    <p>
+      Auswertung der Innen-/Außentemperatur-Messreihen von 7 Bahnübergängen, um den Effekt des
+      Thermoshield-Farbauftrags auf die Gehäuse zu quantifizieren. Der Anstrich soll Sonneneinstrahlung
+      reflektieren und dadurch das Delta ΔT = Innen­temperatur − Außentemperatur bei gleicher
+      Außentemperatur verkleinern.
+    </p>
+    <div class="meta-row">
+      <span class="chip" id="chipRange">Zeitraum wird geladen …</span>
+      <span class="chip" id="chipCutoff">Anstrich-Zeitpunkt …</span>
+      <span class="chip">Vergleich: Tage/Stunden mit ähnlicher Außentemperatur (10–18 Uhr, 2 °C-Bins)</span>
+    </div>
+  </header>
+
+  <div id="app">
+    <div class="loading">Lade Daten …</div>
+  </div>
+</div>
+
+<div class="tooltip" id="tooltip"></div>
+
+<script>
+const PAGE = {
+  vorherLabel: "vorher (vor Anstrich)",
+  nachherLabel: "nachher (nach Anstrich)",
+};
+
+const themeToggle = document.getElementById('themeToggle');
+function applyTheme(t) {
+  if (t === 'dark') { document.documentElement.setAttribute('data-theme', 'dark'); themeToggle.textContent = 'Light Mode'; }
+  else { document.documentElement.setAttribute('data-theme', 'light'); themeToggle.textContent = 'Dark Mode'; }
+}
+let currentTheme = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+applyTheme(currentTheme);
+themeToggle.addEventListener('click', () => {
+  currentTheme = currentTheme === 'dark' ? 'light' : 'dark';
+  applyTheme(currentTheme);
+});
+
+const tooltipEl = document.getElementById('tooltip');
+function showTooltip(x, y, html) {
+  tooltipEl.innerHTML = html;
+  tooltipEl.style.left = (x + 14) + 'px';
+  tooltipEl.style.top = (y + 14) + 'px';
+  tooltipEl.style.opacity = '1';
+}
+function hideTooltip() { tooltipEl.style.opacity = '0'; }
+
+function fmt(n, d=1) { return (n === null || n === undefined || Number.isNaN(n)) ? '–' : n.toFixed(d); }
+function fmtSigned(n, d=1) {
+  if (n === null || n === undefined) return '–';
+  const s = n >= 0 ? '+' : '';
+  return s + n.toFixed(d);
+}
+
+const NS = 'http://www.w3.org/2000/svg';
+function svgEl(tag, attrs) {
+  const el = document.createElementNS(NS, tag);
+  for (const k in attrs) el.setAttribute(k, attrs[k]);
+  return el;
+}
+
+// ---------- Bin comparison chart (ΔT vs Außentemperatur bin, vorher/nachher) ----------
+function renderBinChart(container, bins) {
+  const W = 520, H = 240, ML = 38, MR = 14, MT = 12, MB = 28;
+  const plotW = W - ML - MR, plotH = H - MT - MB;
+
+  const xs = bins.map(b => b.bin);
+  const allY = bins.flatMap(b => [b.vorher_mean, b.nachher_mean]);
+  const yMin = Math.min(0, Math.min(...allY)) - 0.5;
+  const yMax = Math.max(...allY) + 0.5;
+  const xMin = Math.min(...xs), xMax = Math.max(...xs);
+
+  const xScale = v => ML + (xMax === xMin ? plotW/2 : (v - xMin) / (xMax - xMin) * plotW);
+  const yScale = v => MT + plotH - (v - yMin) / (yMax - yMin) * plotH;
+
+  const svg = svgEl('svg', { class: 'chart', viewBox: `0 0 ${W} ${H}` });
+
+  // gridlines (y)
+  const yTickCount = 4;
+  for (let i = 0; i <= yTickCount; i++) {
+    const v = yMin + (yMax - yMin) * i / yTickCount;
+    const y = yScale(v);
+    svg.appendChild(svgEl('line', { class: 'gridline', x1: ML, x2: W - MR, y1: y, y2: y }));
+    const t = svgEl('text', { class: 'tick-label', x: ML - 6, y: y + 3, 'text-anchor': 'end' });
+    t.textContent = fmt(v, 1);
+    svg.appendChild(t);
+  }
+  // x axis ticks
+  xs.forEach(v => {
+    const x = xScale(v);
+    const t = svgEl('text', { class: 'tick-label', x: x, y: H - 8, 'text-anchor': 'middle' });
+    t.textContent = v + '°';
+    svg.appendChild(t);
+  });
+  svg.appendChild(svgEl('line', { class: 'axis-line', x1: ML, x2: W - MR, y1: yScale(0), y2: yScale(0) }));
+
+  function linePath(key) {
+    return bins.map((b, i) => `${i === 0 ? 'M' : 'L'} ${xScale(b.bin)} ${yScale(b[key])}`).join(' ');
+  }
+  svg.appendChild(svgEl('path', { class: 'series-vorher-line', d: linePath('vorher_mean') }));
+  svg.appendChild(svgEl('path', { class: 'series-nachher-line', d: linePath('nachher_mean') }));
+
+  bins.forEach(b => {
+    const xv = xScale(b.bin);
+    const dv = svgEl('circle', { class: 'series-vorher-dot', cx: xv, cy: yScale(b.vorher_mean), r: 3.5 });
+    const dn = svgEl('circle', { class: 'series-nachher-dot', cx: xv, cy: yScale(b.nachher_mean), r: 3.5 });
+    const hit = svgEl('rect', { x: xv - 10, y: MT, width: 20, height: plotH, fill: 'transparent' });
+    hit.addEventListener('mousemove', (e) => {
+      showTooltip(e.pageX, e.pageY, `
+        <div class="t-title">Außentemp. ${b.bin}–${b.bin+2} °C</div>
+        <div class="t-row"><span style="color:var(--series-vorher)">vorher</span><span>${fmt(b.vorher_mean)} °C (n=${b.vorher_n})</span></div>
+        <div class="t-row"><span style="color:var(--series-nachher)">nachher</span><span>${fmt(b.nachher_mean)} °C (n=${b.nachher_n})</span></div>
+        <div class="t-row"><span>Effekt</span><span>${fmtSigned(b.effect)} °C</span></div>
+      `);
+    });
+    hit.addEventListener('mouseleave', hideTooltip);
+    svg.appendChild(dv); svg.appendChild(dn); svg.appendChild(hit);
+  });
+
+  container.appendChild(svg);
+}
+
+// ---------- Timeline chart (daily ΔT max over time, colored by period, cutoff marker) ----------
+function renderTimelineChart(container, daily, cutoffStr) {
+  const W = 620, H = 240, ML = 34, MR = 14, MT = 12, MB = 24;
+  const plotW = W - ML - MR, plotH = H - MT - MB;
+
+  const parsed = daily.map(d => ({ ...d, t: new Date(d.date).getTime() }));
+  const tMin = Math.min(...parsed.map(d => d.t));
+  const tMax = Math.max(...parsed.map(d => d.t));
+  const yVals = parsed.map(d => d.delta_max);
+  const yMin = Math.min(0, Math.min(...yVals)) - 0.5;
+  const yMax = Math.max(...yVals) + 0.5;
+
+  const xScale = t => ML + (t - tMin) / (tMax - tMin) * plotW;
+  const yScale = v => MT + plotH - (v - yMin) / (yMax - yMin) * plotH;
+
+  const svg = svgEl('svg', { class: 'chart', viewBox: `0 0 ${W} ${H}` });
+
+  const yTickCount = 4;
+  for (let i = 0; i <= yTickCount; i++) {
+    const v = yMin + (yMax - yMin) * i / yTickCount;
+    const y = yScale(v);
+    svg.appendChild(svgEl('line', { class: 'gridline', x1: ML, x2: W - MR, y1: y, y2: y }));
+    const t = svgEl('text', { class: 'tick-label', x: ML - 6, y: y + 3, 'text-anchor': 'end' });
+    t.textContent = fmt(v, 1);
+    svg.appendChild(t);
+  }
+
+  // month ticks
+  const months = [];
+  let cur = new Date(tMin); cur.setDate(1);
+  while (cur.getTime() <= tMax) {
+    months.push(new Date(cur));
+    cur.setMonth(cur.getMonth() + 1);
+  }
+  const monthStep = months.length > 8 ? 2 : 1;
+  months.forEach((m, i) => {
+    if (i % monthStep !== 0) return;
+    const x = xScale(m.getTime());
+    if (x < ML || x > W - MR) return;
+    const t = svgEl('text', { class: 'tick-label', x, y: H - 6, 'text-anchor': 'middle' });
+    t.textContent = m.toLocaleDateString('de-DE', { month: 'short', year: '2-digit' });
+    svg.appendChild(t);
+  });
+
+  svg.appendChild(svgEl('line', { class: 'axis-line', x1: ML, x2: W - MR, y1: yScale(0), y2: yScale(0) }));
+
+  // cutoff line
+  const cutoffT = new Date(cutoffStr).getTime();
+  if (cutoffT >= tMin && cutoffT <= tMax) {
+    const cx = xScale(cutoffT);
+    svg.appendChild(svgEl('line', { class: 'cutoff-line', x1: cx, x2: cx, y1: MT, y2: MT + plotH }));
+    const lbl = svgEl('text', { class: 'cutoff-label', x: cx + 4, y: MT + 10 });
+    lbl.textContent = 'Anstrich';
+    svg.appendChild(lbl);
+  }
+
+  // split into vorher/nachher segments for coloring, draw as two paths (may have gap at boundary, acceptable)
+  const vorherPts = parsed.filter(d => d.period === 'vorher');
+  const nachherPts = parsed.filter(d => d.period === 'nachher');
+  function pathFor(pts) {
+    return pts.map((d, i) => `${i === 0 ? 'M' : 'L'} ${xScale(d.t)} ${yScale(d.delta_max)}`).join(' ');
+  }
+  if (vorherPts.length) svg.appendChild(svgEl('path', { class: 'series-vorher-line', d: pathFor(vorherPts) }));
+  if (nachherPts.length) svg.appendChild(svgEl('path', { class: 'series-nachher-line', d: pathFor(nachherPts) }));
+
+  // hover: invisible vertical hit areas per point (sample every Nth to keep light)
+  const step = Math.max(1, Math.floor(parsed.length / 120));
+  for (let i = 0; i < parsed.length; i += step) {
+    const d = parsed[i];
+    const x = xScale(d.t);
+    const hit = svgEl('rect', { x: x - (plotW/parsed.length)*step/2, y: MT, width: Math.max(2, plotW/parsed.length*step), height: plotH, fill: 'transparent' });
+    hit.addEventListener('mousemove', (e) => {
+      showTooltip(e.pageX, e.pageY, `
+        <div class="t-title">${d.date} (${d.period})</div>
+        <div class="t-row"><span>ΔT max</span><span>${fmt(d.delta_max)} °C</span></div>
+        <div class="t-row"><span>Außentemp. max</span><span>${fmt(d.aussen_max)} °C</span></div>
+        <div class="t-row"><span>Raumtemp. max</span><span>${fmt(d.raum_max)} °C</span></div>
+      `);
+    });
+    hit.addEventListener('mouseleave', hideTooltip);
+    svg.appendChild(hit);
+  }
+
+  container.appendChild(svg);
+}
+
+function effectClass(v) {
+  if (v === null || v === undefined) return '';
+  return v > 0 ? 'good' : (v < 0 ? 'bad' : '');
+}
+
+// ---------- Day comparison chart (two specific days, ΔT by hour of day) ----------
+function renderDayCompareChart(container, nachherRows, vorherRows) {
+  container.innerHTML = '';
+  const W = 620, H = 220, ML = 34, MR = 14, MT = 12, MB = 22;
+  const plotW = W - ML - MR, plotH = H - MT - MB;
+
+  const byHour = rows => {
+    const arr = new Array(24).fill(null);
+    rows.forEach(r => { arr[r.hour] = r.delta; });
+    return arr;
+  };
+  const nH = byHour(nachherRows), vH = byHour(vorherRows);
+  const allVals = [...nH, ...vH].filter(v => v !== null);
+  const yMin = Math.min(0, Math.min(...allVals)) - 0.5;
+  const yMax = Math.max(...allVals) + 0.5;
+
+  const xScale = h => ML + h / 23 * plotW;
+  const yScale = v => MT + plotH - (v - yMin) / (yMax - yMin) * plotH;
+
+  const svg = svgEl('svg', { class: 'chart', viewBox: `0 0 ${W} ${H}` });
+  const yTickCount = 4;
+  for (let i = 0; i <= yTickCount; i++) {
+    const v = yMin + (yMax - yMin) * i / yTickCount;
+    const y = yScale(v);
+    svg.appendChild(svgEl('line', { class: 'gridline', x1: ML, x2: W - MR, y1: y, y2: y }));
+    const t = svgEl('text', { class: 'tick-label', x: ML - 6, y: y + 3, 'text-anchor': 'end' });
+    t.textContent = fmt(v, 1);
+    svg.appendChild(t);
+  }
+  [0, 6, 12, 18, 23].forEach(h => {
+    const t = svgEl('text', { class: 'tick-label', x: xScale(h), y: H - 6, 'text-anchor': 'middle' });
+    t.textContent = h + ':00';
+    svg.appendChild(t);
+  });
+  svg.appendChild(svgEl('line', { class: 'axis-line', x1: ML, x2: W - MR, y1: yScale(0), y2: yScale(0) }));
+
+  function pathFor(arr) {
+    let d = '';
+    let started = false;
+    arr.forEach((v, h) => {
+      if (v === null) { started = false; return; }
+      d += (started ? 'L' : 'M') + ` ${xScale(h)} ${yScale(v)} `;
+      started = true;
+    });
+    return d;
+  }
+  svg.appendChild(svgEl('path', { class: 'series-vorher-line', d: pathFor(vH) }));
+  svg.appendChild(svgEl('path', { class: 'series-nachher-line', d: pathFor(nH) }));
+
+  for (let h = 0; h < 24; h++) {
+    const hit = svgEl('rect', { x: xScale(h) - (plotW/23/2), y: MT, width: plotW/23, height: plotH, fill: 'transparent' });
+    hit.addEventListener('mousemove', (e) => {
+      showTooltip(e.pageX, e.pageY, `
+        <div class="t-title">${h}:00 Uhr</div>
+        <div class="t-row"><span style="color:var(--series-nachher)">nachher</span><span>${nH[h] === null ? '–' : fmt(nH[h]) + ' °C'}</span></div>
+        <div class="t-row"><span style="color:var(--series-vorher)">vorher</span><span>${vH[h] === null ? '–' : fmt(vH[h]) + ' °C'}</span></div>
+      `);
+    });
+    hit.addEventListener('mouseleave', hideTooltip);
+    svg.appendChild(hit);
+  }
+  container.appendChild(svg);
+}
+
+function findMatchedDay(daily, targetDate) {
+  const target = daily.find(d => d.date === targetDate);
+  if (!target) return null;
+  const candidates = daily.filter(d => d.period === 'vorher');
+  if (!candidates.length) return null;
+  let best = null, bestDiff = Infinity;
+  candidates.forEach(c => {
+    const diff = Math.abs(c.aussen_mean - target.aussen_mean);
+    if (diff < bestDiff) { bestDiff = diff; best = c; }
+  });
+  return { target, match: best, diff: bestDiff };
+}
+
+const hourlyCache = {};
+async function getHourly(hourlyIndex, name) {
+  if (hourlyCache[name]) return hourlyCache[name];
+  const fn = hourlyIndex[name];
+  const res = await fetch(fn);
+  const data = await res.json();
+  hourlyCache[name] = data;
+  return data;
+}
+
+function setupDayCompare(section, name, daily, hourlyIndex) {
+  const nachherDays = daily.filter(d => d.period === 'nachher');
+  if (!nachherDays.length) {
+    section.querySelector('.day-compare').innerHTML = '<h3>Tag-Vergleich</h3><p class="match-info">Keine Messtage nach dem Anstrich vorhanden.</p>';
+    return;
+  }
+  const hottest = [...nachherDays].sort((a,b) => b.aussen_max - a.aussen_max)[0];
+  const minD = nachherDays[0].date, maxD = nachherDays[nachherDays.length-1].date;
+
+  const dc = section.querySelector('.day-compare');
+  dc.innerHTML = `
+    <h3>Tag-Vergleich: ausgewählter Tag (nachher) vs. automatisch gefundener ähnlicher Tag (vorher)</h3>
+    <div class="controls">
+      <label>Datum (nach Anstrich):</label>
+      <input type="date" class="dc-date" min="${minD}" max="${maxD}" value="${hottest.date}">
+      <span class="match-info"></span>
+    </div>
+    <div class="legend">
+      <span><span class="swatch" style="background:var(--series-nachher)"></span>gewählter Tag (nachher)</span>
+      <span><span class="swatch" style="background:var(--series-vorher)"></span>ähnlichster Tag (vorher)</span>
+    </div>
+    <div class="dc-stats"></div>
+    <div class="dc-chart-container"></div>
+  `;
+
+  const dateInput = dc.querySelector('.dc-date');
+  const infoEl = dc.querySelector('.match-info');
+  const statsEl = dc.querySelector('.dc-stats');
+  const chartEl = dc.querySelector('.dc-chart-container');
+
+  async function update() {
+    const selected = dateInput.value;
+    const m = findMatchedDay(daily, selected);
+    if (!m || !m.match) {
+      infoEl.textContent = 'Kein passender Vergleichstag gefunden.';
+      chartEl.innerHTML = '';
+      statsEl.innerHTML = '';
+      return;
+    }
+    infoEl.textContent = `Vergleichstag: ${m.match.date} (Ø Außentemp. ${fmt(m.match.aussen_mean)} °C vs. ${fmt(m.target.aussen_mean)} °C, Δ ${fmt(m.diff)} °C)`;
+    const hourly = await getHourly(hourlyIndex, name);
+    const nRows = hourly.filter(r => r.date === m.target.date);
+    const vRows = hourly.filter(r => r.date === m.match.date);
+    renderDayCompareChart(chartEl, nRows, vRows);
+
+    const nMaxDelta = Math.max(...nRows.map(r => r.delta));
+    const vMaxDelta = Math.max(...vRows.map(r => r.delta));
+    const effect = vMaxDelta - nMaxDelta;
+    const effectPct = vMaxDelta !== 0 ? (effect / vMaxDelta * 100) : null;
+    statsEl.innerHTML = `
+      <div class="dc-stat"><div class="dc-label">ΔT max nachher</div><div class="dc-value">${fmt(nMaxDelta)} °C</div></div>
+      <div class="dc-stat"><div class="dc-label">ΔT max vorher</div><div class="dc-value">${fmt(vMaxDelta)} °C</div></div>
+      <div class="dc-stat"><div class="dc-label">Effekt</div><div class="dc-value ${effectClass(effect)}">${fmtSigned(effect)} °C${effectPct !== null ? ' ('+fmtSigned(effectPct,0)+'%)' : ''}</div></div>
+    `;
+    if (m.diff > 3) {
+      statsEl.insertAdjacentHTML('afterend', '<div class="dc-warn">Hinweis: Der ähnlichste verfügbare Vergleichstag weicht in der Außentemperatur um mehr als 3 °C ab – Effekt mit Vorsicht interpretieren.</div>');
+    }
+  }
+  dateInput.addEventListener('change', () => {
+    const warn = dc.querySelector('.dc-warn');
+    if (warn) warn.remove();
+    update();
+  });
+  update();
+}
+
+async function main() {
+  const [summaryRes, dailyRes, hourlyIndexRes] = await Promise.all([
+    fetch('summary.json'), fetch('daily.json'), fetch('hourly_index.json')
+  ]);
+  const summary = await summaryRes.json();
+  const dailyAll = await dailyRes.json();
+  const hourlyIndex = await hourlyIndexRes.json();
+
+  const crossings = summary.crossings;
+  const names = Object.keys(crossings);
+  document.getElementById('chipCutoff').textContent = 'Anstrich: ca. ' + summary.cutoff;
+
+  const allRanges = names.map(n => crossings[n].date_range);
+  const minDate = allRanges.map(r => r[0]).sort()[0];
+  const maxDate = allRanges.map(r => r[1]).sort().slice(-1)[0];
+  document.getElementById('chipRange').textContent = 'Messzeitraum: ' + minDate + ' – ' + maxDate;
+
+  const effects = names.map(n => crossings[n].overall_effect).filter(v => v !== null && v !== undefined);
+  const avgEffect = effects.reduce((a,b) => a+b, 0) / effects.length;
+
+  const app = document.getElementById('app');
+  app.innerHTML = '';
+
+  const hero = document.createElement('div');
+  hero.className = 'hero-tile';
+  hero.innerHTML = `
+    <div class="hero-value ${effectClass(avgEffect)}">${fmtSigned(avgEffect)} °C</div>
+    <div class="hero-label">Durchschnittliche Verkleinerung des Delta ΔT (Raum − Außen) nach dem Anstrich,
+      gemittelt über alle 7 Bahnübergänge und Außentemperatur-Bins ≥ 18 °C (Bereich mit spürbarer Sonneneinstrahlung).
+      Ein positiver Wert bedeutet: Delta ist nach dem Anstrich kleiner geworden – der Anstrich wirkt.</div>
+  `;
+  app.appendChild(hero);
+
+  const statGrid = document.createElement('div');
+  statGrid.className = 'stat-grid';
+  const sortedNames = [...names].sort((a,b) => (crossings[b].overall_effect ?? -99) - (crossings[a].overall_effect ?? -99));
+  sortedNames.forEach(n => {
+    const c = crossings[n];
+    const tile = document.createElement('div');
+    tile.className = 'stat-tile';
+    tile.innerHTML = `
+      <div class="name">${n}</div>
+      <div class="value ${effectClass(c.overall_effect)}">${fmtSigned(c.overall_effect)} °C</div>
+      <div class="sub">${c.vorher_days} Tage vorher · ${c.nachher_days} Tage nachher</div>
+    `;
+    tile.addEventListener('click', () => {
+      document.getElementById('sec-' + n.replace(/\s+/g,'-')).scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    statGrid.appendChild(tile);
+  });
+  app.appendChild(statGrid);
+
+  names.forEach(n => {
+    const c = crossings[n];
+    const daily = dailyAll[n];
+
+    const sec = document.createElement('section');
+    sec.className = 'crossing';
+    sec.id = 'sec-' + n.replace(/\s+/g,'-');
+    sec.innerHTML = `
+      <h2>${n}</h2>
+      <div class="range">${c.file} · ${c.date_range[0]} – ${c.date_range[1]} · Effekt: <strong class="${effectClass(c.overall_effect)}">${fmtSigned(c.overall_effect)} °C</strong></div>
+      <div class="charts-row">
+        <div class="chart-block">
+          <h3>ΔT nach Außentemperatur (10–18 Uhr)</h3>
+          <div class="legend">
+            <span><span class="swatch" style="background:var(--series-vorher)"></span>${PAGE.vorherLabel}</span>
+            <span><span class="swatch" style="background:var(--series-nachher)"></span>${PAGE.nachherLabel}</span>
+          </div>
+          <div class="bin-chart-container"></div>
+        </div>
+        <div class="chart-block">
+          <h3>Tägliches Delta-Maximum über die Zeit</h3>
+          <div class="legend">
+            <span><span class="swatch" style="background:var(--series-vorher)"></span>${PAGE.vorherLabel}</span>
+            <span><span class="swatch" style="background:var(--series-nachher)"></span>${PAGE.nachherLabel}</span>
+          </div>
+          <div class="timeline-chart-container"></div>
+        </div>
+      </div>
+      <details class="table-toggle">
+        <summary>Bin-Tabelle anzeigen (${c.bins.length} Bins)</summary>
+        <table class="data-table">
+          <thead><tr><th>Außentemp.-Bin</th><th>vorher Ø</th><th>n</th><th>nachher Ø</th><th>n</th><th>Effekt</th></tr></thead>
+          <tbody>
+            ${c.bins.map(b => `<tr>
+              <td>${b.bin}–${b.bin+2} °C</td>
+              <td>${fmt(b.vorher_mean)}</td><td>${b.vorher_n}</td>
+              <td>${fmt(b.nachher_mean)}</td><td>${b.nachher_n}</td>
+              <td class="${effectClass(b.effect)}">${fmtSigned(b.effect)}</td>
+            </tr>`).join('')}
+          </tbody>
+        </table>
+      </details>
+      <div class="day-compare"></div>
+    `;
+    app.appendChild(sec);
+    renderBinChart(sec.querySelector('.bin-chart-container'), c.bins);
+    renderTimelineChart(sec.querySelector('.timeline-chart-container'), daily, summary.cutoff);
+    setupDayCompare(sec, n, daily, hourlyIndex);
+  });
+
+  const foot = document.createElement('footer');
+  foot.className = 'notes';
+  foot.innerHTML = `
+    <h3>Methodik</h3>
+    <p>
+      Für jeden Bahnübergang liegen stündliche Messwerte für Innen­temperatur (Gehäuse) und Außentemperatur vor
+      (Zeitraum ${minDate} – ${maxDate}). Als Kennzahl dient ΔT = Innentemperatur − Außentemperatur: je kleiner ΔT,
+      desto weniger heizt sich das Gehäuse durch Sonneneinstrahlung zusätzlich auf.
+    </p>
+    <p>
+      Um saisonale Effekte herauszurechnen, werden nur Stunden zwischen 10 und 18 Uhr (stärkste Sonneneinstrahlung)
+      betrachtet und nach Außentemperatur in 2 °C-Bins gruppiert. Innerhalb jedes Bins wird der mittlere ΔT-Wert
+      "vorher" (vor dem Anstrich, Cutoff ${summary.cutoff}) mit "nachher" (nach dem Anstrich) verglichen – Bins werden
+      nur gezeigt, wenn in beiden Perioden mindestens 15 Messwerte vorliegen. Der "Effekt" je Bin ist
+      vorher-Mittel minus nachher-Mittel: positiv heißt, ΔT ist nach dem Anstrich bei vergleichbarer Außentemperatur
+      kleiner geworden.
+    </p>
+    <p>
+      Der ausgewiesene Gesamteffekt je Bahnübergang ist der über die Stichprobengröße gewichtete Mittelwert des
+      Effekts über alle Bins ab 18 °C Außentemperatur (Bereich mit spürbarer Aufheizung durch Sonne).
+    </p>
+    <h3>Hinweise</h3>
+    <p>
+      Der Anstrich-Zeitpunkt (Woche um den ${summary.cutoff}) wurde für alle 7 Bahnübergänge einheitlich angenommen.
+      Da "nachher" bislang nur den Sommer 2026 abdeckt, sind die Stichprobengrößen bei sehr hohen Außentemperaturen
+      teils klein (siehe n-Werte in der Tabelle) – Aussagen werden mit mehr Sommern robuster.
+    </p>
+  `;
+  app.appendChild(foot);
+}
+
+main();
+</script>
+</body>
+</html>
