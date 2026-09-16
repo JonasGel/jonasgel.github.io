@@ -114,9 +114,7 @@
   section.crossing h2 { font-size: 17px; margin: 0 0 2px; }
   section.crossing .range { font-size: 12px; color: var(--text-muted); margin-bottom: 16px; }
 
-  .charts-row { display: grid; grid-template-columns: 1.1fr 1.3fr; gap: 24px; align-items: start; }
-  @media (max-width: 820px) { .charts-row { grid-template-columns: 1fr; } }
-
+  .chart-block { max-width: 640px; }
   .chart-block h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-secondary); font-weight: 600; margin: 0 0 8px; }
   .legend { display: flex; gap: 16px; font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; }
   .legend span { display: inline-flex; align-items: center; gap: 6px; }
@@ -128,8 +126,11 @@
   .tick-label { fill: var(--text-muted); font-size: 10px; }
   .series-vorher-line { stroke: var(--series-vorher); stroke-width: 2; fill: none; }
   .series-nachher-line { stroke: var(--series-nachher); stroke-width: 2; fill: none; }
+  .series-vorher-line-dashed { stroke: var(--series-vorher); stroke-width: 1.5; stroke-dasharray: 4 3; fill: none; }
+  .series-nachher-line-dashed { stroke: var(--series-nachher); stroke-width: 1.5; stroke-dasharray: 4 3; fill: none; }
   .series-vorher-dot { fill: var(--series-vorher); }
   .series-nachher-dot { fill: var(--series-nachher); }
+  .hover-rule { stroke: var(--text-muted); stroke-width: 1; opacity: 0; }
   .cutoff-line { stroke: var(--text-muted); stroke-width: 1; stroke-dasharray: 3 3; }
   .cutoff-label { fill: var(--text-muted); font-size: 10px; }
 
@@ -205,8 +206,8 @@
 
 <script>
 const PAGE = {
-  vorherLabel: "vorher (vor Anstrich)",
-  nachherLabel: "nachher (nach Anstrich)",
+  vorherLabel: "ohne Thermoshield",
+  nachherLabel: "mit Thermoshield",
 };
 
 const themeToggle = document.getElementById('themeToggle');
@@ -293,8 +294,8 @@ function renderBinChart(container, bins) {
     hit.addEventListener('mousemove', (e) => {
       showTooltip(e.pageX, e.pageY, `
         <div class="t-title">Außentemp. ${b.bin}–${b.bin+2} °C</div>
-        <div class="t-row"><span style="color:var(--series-vorher)">vorher</span><span>${fmt(b.vorher_mean)} °C (n=${b.vorher_n})</span></div>
-        <div class="t-row"><span style="color:var(--series-nachher)">nachher</span><span>${fmt(b.nachher_mean)} °C (n=${b.nachher_n})</span></div>
+        <div class="t-row"><span style="color:var(--series-vorher)">ohne Thermoshield</span><span>${fmt(b.vorher_mean)} °C (n=${b.vorher_n})</span></div>
+        <div class="t-row"><span style="color:var(--series-nachher)">mit Thermoshield</span><span>${fmt(b.nachher_mean)} °C (n=${b.nachher_n})</span></div>
         <div class="t-row"><span>Effekt</span><span>${fmtSigned(b.effect)} °C</span></div>
       `);
     });
@@ -305,112 +306,28 @@ function renderBinChart(container, bins) {
   container.appendChild(svg);
 }
 
-// ---------- Timeline chart (daily ΔT max over time, colored by period, cutoff marker) ----------
-function renderTimelineChart(container, daily, cutoffStr) {
-  const W = 620, H = 240, ML = 34, MR = 14, MT = 12, MB = 24;
-  const plotW = W - ML - MR, plotH = H - MT - MB;
-
-  const parsed = daily.map(d => ({ ...d, t: new Date(d.date).getTime() }));
-  const tMin = Math.min(...parsed.map(d => d.t));
-  const tMax = Math.max(...parsed.map(d => d.t));
-  const yVals = parsed.map(d => d.delta_max);
-  const yMin = Math.min(0, Math.min(...yVals)) - 0.5;
-  const yMax = Math.max(...yVals) + 0.5;
-
-  const xScale = t => ML + (t - tMin) / (tMax - tMin) * plotW;
-  const yScale = v => MT + plotH - (v - yMin) / (yMax - yMin) * plotH;
-
-  const svg = svgEl('svg', { class: 'chart', viewBox: `0 0 ${W} ${H}` });
-
-  const yTickCount = 4;
-  for (let i = 0; i <= yTickCount; i++) {
-    const v = yMin + (yMax - yMin) * i / yTickCount;
-    const y = yScale(v);
-    svg.appendChild(svgEl('line', { class: 'gridline', x1: ML, x2: W - MR, y1: y, y2: y }));
-    const t = svgEl('text', { class: 'tick-label', x: ML - 6, y: y + 3, 'text-anchor': 'end' });
-    t.textContent = fmt(v, 1);
-    svg.appendChild(t);
-  }
-
-  // month ticks
-  const months = [];
-  let cur = new Date(tMin); cur.setDate(1);
-  while (cur.getTime() <= tMax) {
-    months.push(new Date(cur));
-    cur.setMonth(cur.getMonth() + 1);
-  }
-  const monthStep = months.length > 8 ? 2 : 1;
-  months.forEach((m, i) => {
-    if (i % monthStep !== 0) return;
-    const x = xScale(m.getTime());
-    if (x < ML || x > W - MR) return;
-    const t = svgEl('text', { class: 'tick-label', x, y: H - 6, 'text-anchor': 'middle' });
-    t.textContent = m.toLocaleDateString('de-DE', { month: 'short', year: '2-digit' });
-    svg.appendChild(t);
-  });
-
-  svg.appendChild(svgEl('line', { class: 'axis-line', x1: ML, x2: W - MR, y1: yScale(0), y2: yScale(0) }));
-
-  // cutoff line
-  const cutoffT = new Date(cutoffStr).getTime();
-  if (cutoffT >= tMin && cutoffT <= tMax) {
-    const cx = xScale(cutoffT);
-    svg.appendChild(svgEl('line', { class: 'cutoff-line', x1: cx, x2: cx, y1: MT, y2: MT + plotH }));
-    const lbl = svgEl('text', { class: 'cutoff-label', x: cx + 4, y: MT + 10 });
-    lbl.textContent = 'Anstrich';
-    svg.appendChild(lbl);
-  }
-
-  // split into vorher/nachher segments for coloring, draw as two paths (may have gap at boundary, acceptable)
-  const vorherPts = parsed.filter(d => d.period === 'vorher');
-  const nachherPts = parsed.filter(d => d.period === 'nachher');
-  function pathFor(pts) {
-    return pts.map((d, i) => `${i === 0 ? 'M' : 'L'} ${xScale(d.t)} ${yScale(d.delta_max)}`).join(' ');
-  }
-  if (vorherPts.length) svg.appendChild(svgEl('path', { class: 'series-vorher-line', d: pathFor(vorherPts) }));
-  if (nachherPts.length) svg.appendChild(svgEl('path', { class: 'series-nachher-line', d: pathFor(nachherPts) }));
-
-  // hover: invisible vertical hit areas per point (sample every Nth to keep light)
-  const step = Math.max(1, Math.floor(parsed.length / 120));
-  for (let i = 0; i < parsed.length; i += step) {
-    const d = parsed[i];
-    const x = xScale(d.t);
-    const hit = svgEl('rect', { x: x - (plotW/parsed.length)*step/2, y: MT, width: Math.max(2, plotW/parsed.length*step), height: plotH, fill: 'transparent' });
-    hit.addEventListener('mousemove', (e) => {
-      showTooltip(e.pageX, e.pageY, `
-        <div class="t-title">${d.date} (${d.period})</div>
-        <div class="t-row"><span>ΔT max</span><span>${fmt(d.delta_max)} °C</span></div>
-        <div class="t-row"><span>Außentemp. max</span><span>${fmt(d.aussen_max)} °C</span></div>
-        <div class="t-row"><span>Raumtemp. max</span><span>${fmt(d.raum_max)} °C</span></div>
-      `);
-    });
-    hit.addEventListener('mouseleave', hideTooltip);
-    svg.appendChild(hit);
-  }
-
-  container.appendChild(svg);
-}
-
 function effectClass(v) {
   if (v === null || v === undefined) return '';
   return v > 0 ? 'good' : (v < 0 ? 'bad' : '');
 }
 
-// ---------- Day comparison chart (two specific days, ΔT by hour of day) ----------
+// ---------- Day comparison chart (two specific days, absolute Raum-/Außentemperatur by hour of day; ΔT on hover) ----------
 function renderDayCompareChart(container, nachherRows, vorherRows) {
   container.innerHTML = '';
-  const W = 620, H = 220, ML = 34, MR = 14, MT = 12, MB = 22;
+  const W = 620, H = 260, ML = 34, MR = 14, MT = 12, MB = 22;
   const plotW = W - ML - MR, plotH = H - MT - MB;
 
-  const byHour = rows => {
+  const byHour = (rows, key) => {
     const arr = new Array(24).fill(null);
-    rows.forEach(r => { arr[r.hour] = r.delta; });
+    rows.forEach(r => { arr[r.hour] = r[key]; });
     return arr;
   };
-  const nH = byHour(nachherRows), vH = byHour(vorherRows);
-  const allVals = [...nH, ...vH].filter(v => v !== null);
-  const yMin = Math.min(0, Math.min(...allVals)) - 0.5;
-  const yMax = Math.max(...allVals) + 0.5;
+  const nRaum = byHour(nachherRows, 'raum'), nAussen = byHour(nachherRows, 'aussen'), nDelta = byHour(nachherRows, 'delta');
+  const vRaum = byHour(vorherRows, 'raum'), vAussen = byHour(vorherRows, 'aussen'), vDelta = byHour(vorherRows, 'delta');
+
+  const allVals = [...nRaum, ...nAussen, ...vRaum, ...vAussen].filter(v => v !== null);
+  const yMin = Math.min(...allVals) - 0.8;
+  const yMax = Math.max(...allVals) + 0.8;
 
   const xScale = h => ML + h / 23 * plotW;
   const yScale = v => MT + plotH - (v - yMin) / (yMax - yMin) * plotH;
@@ -430,7 +347,7 @@ function renderDayCompareChart(container, nachherRows, vorherRows) {
     t.textContent = h + ':00';
     svg.appendChild(t);
   });
-  svg.appendChild(svgEl('line', { class: 'axis-line', x1: ML, x2: W - MR, y1: yScale(0), y2: yScale(0) }));
+  svg.appendChild(svgEl('line', { class: 'axis-line', x1: ML, x2: W - MR, y1: MT + plotH, y2: MT + plotH }));
 
   function pathFor(arr) {
     let d = '';
@@ -442,19 +359,29 @@ function renderDayCompareChart(container, nachherRows, vorherRows) {
     });
     return d;
   }
-  svg.appendChild(svgEl('path', { class: 'series-vorher-line', d: pathFor(vH) }));
-  svg.appendChild(svgEl('path', { class: 'series-nachher-line', d: pathFor(nH) }));
+  svg.appendChild(svgEl('path', { class: 'series-vorher-line-dashed', d: pathFor(vAussen) }));
+  svg.appendChild(svgEl('path', { class: 'series-vorher-line', d: pathFor(vRaum) }));
+  svg.appendChild(svgEl('path', { class: 'series-nachher-line-dashed', d: pathFor(nAussen) }));
+  svg.appendChild(svgEl('path', { class: 'series-nachher-line', d: pathFor(nRaum) }));
+
+  const hoverRule = svgEl('line', { class: 'hover-rule', x1: 0, x2: 0, y1: MT, y2: MT + plotH });
+  svg.appendChild(hoverRule);
 
   for (let h = 0; h < 24; h++) {
     const hit = svgEl('rect', { x: xScale(h) - (plotW/23/2), y: MT, width: plotW/23, height: plotH, fill: 'transparent' });
     hit.addEventListener('mousemove', (e) => {
+      hoverRule.setAttribute('x1', xScale(h)); hoverRule.setAttribute('x2', xScale(h)); hoverRule.style.opacity = '1';
       showTooltip(e.pageX, e.pageY, `
         <div class="t-title">${h}:00 Uhr</div>
-        <div class="t-row"><span style="color:var(--series-nachher)">nachher</span><span>${nH[h] === null ? '–' : fmt(nH[h]) + ' °C'}</span></div>
-        <div class="t-row"><span style="color:var(--series-vorher)">vorher</span><span>${vH[h] === null ? '–' : fmt(vH[h]) + ' °C'}</span></div>
+        <div class="t-row"><span style="color:var(--series-nachher)">mit Thermoshield · Raum</span><span>${nRaum[h] === null ? '–' : fmt(nRaum[h]) + ' °C'}</span></div>
+        <div class="t-row"><span style="color:var(--series-nachher)">mit Thermoshield · Außen</span><span>${nAussen[h] === null ? '–' : fmt(nAussen[h]) + ' °C'}</span></div>
+        <div class="t-row"><span style="color:var(--series-nachher)">mit Thermoshield · ΔT</span><span>${nDelta[h] === null ? '–' : fmt(nDelta[h]) + ' °C'}</span></div>
+        <div class="t-row"><span style="color:var(--series-vorher)">ohne Thermoshield · Raum</span><span>${vRaum[h] === null ? '–' : fmt(vRaum[h]) + ' °C'}</span></div>
+        <div class="t-row"><span style="color:var(--series-vorher)">ohne Thermoshield · Außen</span><span>${vAussen[h] === null ? '–' : fmt(vAussen[h]) + ' °C'}</span></div>
+        <div class="t-row"><span style="color:var(--series-vorher)">ohne Thermoshield · ΔT</span><span>${vDelta[h] === null ? '–' : fmt(vDelta[h]) + ' °C'}</span></div>
       `);
     });
-    hit.addEventListener('mouseleave', hideTooltip);
+    hit.addEventListener('mouseleave', () => { hoverRule.style.opacity = '0'; hideTooltip(); });
     svg.appendChild(hit);
   }
   container.appendChild(svg);
@@ -494,15 +421,17 @@ function setupDayCompare(section, name, daily, hourlyIndex) {
 
   const dc = section.querySelector('.day-compare');
   dc.innerHTML = `
-    <h3>Tag-Vergleich: ausgewählter Tag (nachher) vs. automatisch gefundener ähnlicher Tag (vorher)</h3>
+    <h3>Tag-Vergleich: ausgewählter Tag (mit Thermoshield) vs. automatisch gefundener ähnlicher Tag (ohne Thermoshield)</h3>
     <div class="controls">
-      <label>Datum (nach Anstrich):</label>
+      <label>Datum (mit Thermoshield):</label>
       <input type="date" class="dc-date" min="${minD}" max="${maxD}" value="${hottest.date}">
       <span class="match-info"></span>
     </div>
     <div class="legend">
-      <span><span class="swatch" style="background:var(--series-nachher)"></span>gewählter Tag (nachher)</span>
-      <span><span class="swatch" style="background:var(--series-vorher)"></span>ähnlichster Tag (vorher)</span>
+      <span><span class="swatch" style="background:var(--series-nachher)"></span>mit Thermoshield – Raum (durchgezogen)</span>
+      <span><span class="swatch" style="background:var(--series-nachher);opacity:.55"></span>mit Thermoshield – Außen (gestrichelt)</span>
+      <span><span class="swatch" style="background:var(--series-vorher)"></span>ohne Thermoshield – Raum (durchgezogen)</span>
+      <span><span class="swatch" style="background:var(--series-vorher);opacity:.55"></span>ohne Thermoshield – Außen (gestrichelt)</span>
     </div>
     <div class="dc-stats"></div>
     <div class="dc-chart-container"></div>
@@ -533,8 +462,8 @@ function setupDayCompare(section, name, daily, hourlyIndex) {
     const effect = vMaxDelta - nMaxDelta;
     const effectPct = vMaxDelta !== 0 ? (effect / vMaxDelta * 100) : null;
     statsEl.innerHTML = `
-      <div class="dc-stat"><div class="dc-label">ΔT max nachher</div><div class="dc-value">${fmt(nMaxDelta)} °C</div></div>
-      <div class="dc-stat"><div class="dc-label">ΔT max vorher</div><div class="dc-value">${fmt(vMaxDelta)} °C</div></div>
+      <div class="dc-stat"><div class="dc-label">ΔT max mit Thermoshield</div><div class="dc-value">${fmt(nMaxDelta)} °C</div></div>
+      <div class="dc-stat"><div class="dc-label">ΔT max ohne Thermoshield</div><div class="dc-value">${fmt(vMaxDelta)} °C</div></div>
       <div class="dc-stat"><div class="dc-label">Effekt</div><div class="dc-value ${effectClass(effect)}">${fmtSigned(effect)} °C${effectPct !== null ? ' ('+fmtSigned(effectPct,0)+'%)' : ''}</div></div>
     `;
     if (m.diff > 3) {
@@ -592,7 +521,7 @@ async function main() {
     tile.innerHTML = `
       <div class="name">${n}</div>
       <div class="value ${effectClass(c.overall_effect)}">${fmtSigned(c.overall_effect)} °C</div>
-      <div class="sub">${c.vorher_days} Tage vorher · ${c.nachher_days} Tage nachher</div>
+      <div class="sub">${c.vorher_days} Tage ohne · ${c.nachher_days} Tage mit Thermoshield</div>
     `;
     tile.addEventListener('click', () => {
       document.getElementById('sec-' + n.replace(/\s+/g,'-')).scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -611,28 +540,18 @@ async function main() {
     sec.innerHTML = `
       <h2>${n}</h2>
       <div class="range">${c.file} · ${c.date_range[0]} – ${c.date_range[1]} · Effekt: <strong class="${effectClass(c.overall_effect)}">${fmtSigned(c.overall_effect)} °C</strong></div>
-      <div class="charts-row">
-        <div class="chart-block">
-          <h3>ΔT nach Außentemperatur (10–18 Uhr)</h3>
-          <div class="legend">
-            <span><span class="swatch" style="background:var(--series-vorher)"></span>${PAGE.vorherLabel}</span>
-            <span><span class="swatch" style="background:var(--series-nachher)"></span>${PAGE.nachherLabel}</span>
-          </div>
-          <div class="bin-chart-container"></div>
+      <div class="chart-block">
+        <h3>ΔT nach Außentemperatur (10–18 Uhr)</h3>
+        <div class="legend">
+          <span><span class="swatch" style="background:var(--series-vorher)"></span>${PAGE.vorherLabel}</span>
+          <span><span class="swatch" style="background:var(--series-nachher)"></span>${PAGE.nachherLabel}</span>
         </div>
-        <div class="chart-block">
-          <h3>Tägliches Delta-Maximum über die Zeit</h3>
-          <div class="legend">
-            <span><span class="swatch" style="background:var(--series-vorher)"></span>${PAGE.vorherLabel}</span>
-            <span><span class="swatch" style="background:var(--series-nachher)"></span>${PAGE.nachherLabel}</span>
-          </div>
-          <div class="timeline-chart-container"></div>
-        </div>
+        <div class="bin-chart-container"></div>
       </div>
       <details class="table-toggle">
         <summary>Bin-Tabelle anzeigen (${c.bins.length} Bins)</summary>
         <table class="data-table">
-          <thead><tr><th>Außentemp.-Bin</th><th>vorher Ø</th><th>n</th><th>nachher Ø</th><th>n</th><th>Effekt</th></tr></thead>
+          <thead><tr><th>Außentemp.-Bin</th><th>ohne Ø</th><th>n</th><th>mit Ø</th><th>n</th><th>Effekt</th></tr></thead>
           <tbody>
             ${c.bins.map(b => `<tr>
               <td>${b.bin}–${b.bin+2} °C</td>
@@ -647,7 +566,6 @@ async function main() {
     `;
     app.appendChild(sec);
     renderBinChart(sec.querySelector('.bin-chart-container'), c.bins);
-    renderTimelineChart(sec.querySelector('.timeline-chart-container'), daily, summary.cutoff);
     setupDayCompare(sec, n, daily, hourlyIndex);
   });
 
@@ -663,10 +581,10 @@ async function main() {
     <p>
       Um saisonale Effekte herauszurechnen, werden nur Stunden zwischen 10 und 18 Uhr (stärkste Sonneneinstrahlung)
       betrachtet und nach Außentemperatur in 2 °C-Bins gruppiert. Innerhalb jedes Bins wird der mittlere ΔT-Wert
-      "vorher" (vor dem Anstrich, Cutoff ${summary.cutoff}) mit "nachher" (nach dem Anstrich) verglichen – Bins werden
-      nur gezeigt, wenn in beiden Perioden mindestens 15 Messwerte vorliegen. Der "Effekt" je Bin ist
-      vorher-Mittel minus nachher-Mittel: positiv heißt, ΔT ist nach dem Anstrich bei vergleichbarer Außentemperatur
-      kleiner geworden.
+      "ohne Thermoshield" (vor dem Anstrich, Cutoff ${summary.cutoff}) mit "mit Thermoshield" (nach dem Anstrich)
+      verglichen – Bins werden nur gezeigt, wenn in beiden Gruppen mindestens 15 Messwerte vorliegen. Der "Effekt"
+      je Bin ist Mittel ohne Thermoshield minus Mittel mit Thermoshield: positiv heißt, ΔT ist mit Thermoshield bei
+      vergleichbarer Außentemperatur kleiner geworden.
     </p>
     <p>
       Der ausgewiesene Gesamteffekt je Bahnübergang ist der über die Stichprobengröße gewichtete Mittelwert des
@@ -675,8 +593,8 @@ async function main() {
     <h3>Hinweise</h3>
     <p>
       Der Anstrich-Zeitpunkt (Woche um den ${summary.cutoff}) wurde für alle 7 Bahnübergänge einheitlich angenommen.
-      Da "nachher" bislang nur den Sommer 2026 abdeckt, sind die Stichprobengrößen bei sehr hohen Außentemperaturen
-      teils klein (siehe n-Werte in der Tabelle) – Aussagen werden mit mehr Sommern robuster.
+      Da die Daten "mit Thermoshield" bislang nur den Sommer 2026 abdecken, sind die Stichprobengrößen bei sehr hohen
+      Außentemperaturen teils klein (siehe n-Werte in der Tabelle) – Aussagen werden mit mehr Sommern robuster.
     </p>
   `;
   app.appendChild(foot);
