@@ -5,8 +5,9 @@ import json
 import glob
 import os
 
-SRC = "/mnt/user-data/uploads/jonasgel.github.io/BÜ-Daten"
-OUT = "/tmp/claude-0/-home-claude/f833a5ff-9b1f-5b79-87e8-07984233135e/scratchpad/bu-analyse"
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+SRC = os.path.join(ROOT, "BÜ-Daten")
+OUT = os.path.join(ROOT, "bu-analyse")
 
 CUTOFF = pd.Timestamp("2026-05-20")
 

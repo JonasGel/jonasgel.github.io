@@ -18,7 +18,7 @@ Alles davor gilt als "vorher", alles danach als "nachher".
 ## Darstellung
 
 1. **Übersicht** – Kachel je Bahnübergang mit dem gewichteten Gesamteffekt (°C-Reduktion
-   des ΔT bei Außentemperaturen ≥ 18 °C).
+   des ΔT bei Außentemperaturen ≥ 20 °C).
 2. **Bin-Vergleich** je BÜ – mittleres ΔT vorher vs. nachher, gruppiert nach
    Außentemperatur in 2 °C-Bins (nur Stunden 10–18 Uhr, stärkste Sonneneinstrahlung),
    inkl. Tabelle mit Stichprobengrößen.
@@ -62,5 +62,5 @@ Siehe Fußzeile des Dashboards (`index.html`) für die vollständige Methodikbes
 Kurzfassung: Um saisonale Effekte herauszurechnen, wird der Vergleich innerhalb von
 2 °C-Bins der Außentemperatur durchgeführt (nicht kalendarisch), jeweils nur für Stunden
 10–18 Uhr. Bins mit weniger als 15 Messwerten pro Periode werden ausgeblendet. Der
-Gesamteffekt je BÜ ist der stichprobengewichtete Mittelwert des Bin-Effekts ab 18 °C
+Gesamteffekt je BÜ ist der stichprobengewichtete Mittelwert des Bin-Effekts ab 20 °C
 Außentemperatur.
