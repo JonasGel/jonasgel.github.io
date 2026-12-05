@@ -1,0 +1,20 @@
+{
+  "v": 1,
+  "demo": true,
+  "stations": [
+    {
+      "id": "bg-neustadt-01",
+      "name": "Neustadt in Holstein",
+      "location": "Seebrücke Pelzerhaken",
+      "lat": 54.0886,
+      "lon": 10.8496
+    },
+    {
+      "id": "bg-timmendorf-01",
+      "name": "Timmendorfer Strand",
+      "location": "Seeschlösschenbrücke",
+      "lat": 53.9925,
+      "lon": 10.7826
+    }
+  ]
+}
